@@ -64,7 +64,7 @@ class SyncWatcher:
             async def signal_handler() -> None:
                async for sig in signal_aiter:
                   logger.info("Received signal %s, shutting down...", sig)
-                  if self._shutdown_event:
+                  if self._shutdown_event is not None:
                      self._shutdown_event.set()
                   break
 
@@ -84,7 +84,7 @@ class SyncWatcher:
 
    async def stop(self) -> None:
       """Signal the watcher to stop."""
-      if self._shutdown_event:
+      if self._shutdown_event is not None:
          self._shutdown_event.set()
 
    async def _watch_local(self) -> None:
@@ -97,7 +97,7 @@ class SyncWatcher:
          debounce=int(self.local_debounce * 1000),  # watchfiles uses milliseconds
          rust_timeout=1000,  # Check shutdown every second
       ):
-         if self._shutdown_event and self._shutdown_event.is_set():
+         if self._shutdown_event is not None and self._shutdown_event.is_set():
             break
 
          # Filter changes
@@ -117,22 +117,20 @@ class SyncWatcher:
          logger.debug("Local changes detected: %s", relevant_changes)
 
          # Trigger sync
-         if self._pending_local_sync:
-            self._pending_local_sync.set()
+         self._pending_local_sync.set()
 
    async def _local_sync_worker(self) -> None:
       """Worker that processes pending local syncs."""
       while True:
-         if self._shutdown_event and self._shutdown_event.is_set():
+         if self._shutdown_event is not None and self._shutdown_event.is_set():
             break
 
          # Wait for a change or shutdown
-         if self._pending_local_sync:
-            await self._pending_local_sync.wait()
-            # Clear by creating new event atomically before any await
-            self._pending_local_sync = trio.Event()
+         await self._pending_local_sync.wait()
+         # Clear by creating new event atomically before any await
+         self._pending_local_sync = trio.Event()
 
-         if self._shutdown_event and self._shutdown_event.is_set():
+         if self._shutdown_event is not None and self._shutdown_event.is_set():
             break
 
          # Push local changes
@@ -160,16 +158,16 @@ class SyncWatcher:
       logger.debug("Starting remote polling (interval=%ds)", self.remote_interval)
 
       while True:
-         if self._shutdown_event and self._shutdown_event.is_set():
+         if self._shutdown_event is not None and self._shutdown_event.is_set():
             break
 
          # Wait for interval or shutdown
          with trio.move_on_after(self.remote_interval):
-            if self._shutdown_event:
+            if self._shutdown_event is not None:
                await self._shutdown_event.wait()
                break  # Shutdown signaled
 
-         if self._shutdown_event and self._shutdown_event.is_set():
+         if self._shutdown_event is not None and self._shutdown_event.is_set():
             break
 
          # Pull remote changes
